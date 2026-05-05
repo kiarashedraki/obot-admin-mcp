@@ -1,0 +1,260 @@
+#!/usr/bin/env node
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import {
+  CallToolRequestSchema,
+  ListToolsRequestSchema,
+  Tool,
+} from "@modelcontextprotocol/sdk/types.js";
+
+const OBOT_URL = (process.env.OBOT_URL ?? "https://obot.edraki.me").replace(/\/$/, "");
+const OBOT_TOKEN = process.env.OBOT_TOKEN;
+
+if (!OBOT_TOKEN) {
+  console.error("[obot-admin-mcp] OBOT_TOKEN is required");
+  process.exit(1);
+}
+
+async function obotFetch(path: string, init: RequestInit = {}): Promise<any> {
+  const res = await fetch(`${OBOT_URL}${path}`, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${OBOT_TOKEN}`,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      ...(init.headers as Record<string, string> | undefined),
+    },
+  });
+  const text = await res.text();
+  let body: unknown = text;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    // keep raw text
+  }
+  if (!res.ok) {
+    const detail = typeof body === "string" ? body : JSON.stringify(body);
+    throw new Error(`obot ${res.status} ${res.statusText} on ${path}: ${detail}`);
+  }
+  return body;
+}
+
+type EnvMap = Record<string, string>;
+
+function buildEnvList(env: EnvMap | undefined, sensitive: string[] | undefined) {
+  const sens = new Set(sensitive ?? []);
+  return Object.entries(env ?? {}).map(([key, value]) => ({
+    key,
+    value: String(value),
+    required: true,
+    sensitive: sens.has(key),
+  }));
+}
+
+const tools: Tool[] = [
+  {
+    name: "list_mcp_servers",
+    description:
+      "List MCP servers currently registered in obot. Returns id, name, runtime, configured-state, and the connectURL you'd hand to claude.ai.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "get_mcp_server",
+    description: "Get full details of one MCP server by id (including manifest, env, missingRequiredEnvVars).",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string", description: "MCP server id, e.g. ms1mwrmr" } },
+      required: ["id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "add_npx_mcp",
+    description:
+      "Install a new MCP server in obot that runs as `npx <package>` (stdio). Use this for npm-published MCP servers.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Display name shown in obot UI." },
+        package: { type: "string", description: "npm package name, e.g. n8n-mcp or @scope/foo." },
+        shortDescription: { type: "string" },
+        env: {
+          type: "object",
+          description:
+            "Env vars passed to the MCP process. Keys go in manifest.env[]. Mark secrets via sensitiveKeys.",
+          additionalProperties: { type: "string" },
+        },
+        sensitiveKeys: {
+          type: "array",
+          items: { type: "string" },
+          description: "Keys in `env` that should be marked sensitive (API keys, tokens).",
+        },
+        alias: {
+          type: "string",
+          description: "Optional short alias used in URLs/logs.",
+        },
+      },
+      required: ["name", "package"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "add_remote_mcp",
+    description: "Register a remote MCP server URL so obot proxies it. Use for HTTP/SSE MCPs hosted elsewhere.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        url: { type: "string", description: "Remote MCP endpoint URL." },
+        shortDescription: { type: "string" },
+        alias: { type: "string" },
+      },
+      required: ["name", "url"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "delete_mcp_server",
+    description: "Delete an MCP server from obot by id. Irreversible.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" } },
+      required: ["id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_catalog_entries",
+    description:
+      "List MCP catalog entries available in obot's default catalog. Optional substring filter on name/id.",
+    inputSchema: {
+      type: "object",
+      properties: { search: { type: "string" } },
+      additionalProperties: false,
+    },
+  },
+];
+
+const server = new Server(
+  { name: "obot-admin-mcp", version: "0.1.0" },
+  { capabilities: { tools: {} } },
+);
+
+server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
+
+server.setRequestHandler(CallToolRequestSchema, async (req) => {
+  const name = req.params.name;
+  const args = (req.params.arguments ?? {}) as Record<string, any>;
+
+  try {
+    switch (name) {
+      case "list_mcp_servers": {
+        const data = await obotFetch("/api/mcp-servers");
+        const summary = (data.items ?? []).map((i: any) => ({
+          id: i.id,
+          name: i.manifest?.name,
+          runtime: i.manifest?.runtime,
+          configured: i.configured,
+          missingRequiredEnvVars: i.missingRequiredEnvVars ?? [],
+          connectURL: i.connectURL,
+        }));
+        return { content: [{ type: "text", text: JSON.stringify(summary, null, 2) }] };
+      }
+
+      case "get_mcp_server": {
+        const data = await obotFetch(`/api/mcp-servers/${encodeURIComponent(args.id)}`);
+        return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
+      }
+
+      case "add_npx_mcp": {
+        const body: Record<string, any> = {
+          manifest: {
+            name: args.name,
+            shortDescription: args.shortDescription ?? "",
+            runtime: "npx",
+            npxConfig: { package: args.package },
+            env: buildEnvList(args.env, args.sensitiveKeys),
+          },
+        };
+        if (args.alias) body.alias = args.alias;
+        const data = await obotFetch("/api/mcp-servers", {
+          method: "POST",
+          body: JSON.stringify(body),
+        });
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(
+                {
+                  id: data.id,
+                  connectURL: data.connectURL,
+                  configured: data.configured,
+                  missingRequiredEnvVars: data.missingRequiredEnvVars ?? [],
+                  hint:
+                    "Add the connectURL to claude.ai as a custom connector. If missingRequiredEnvVars is non-empty, set them via the obot UI or another tool call.",
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      }
+
+      case "add_remote_mcp": {
+        const body: Record<string, any> = {
+          manifest: {
+            name: args.name,
+            shortDescription: args.shortDescription ?? "",
+            runtime: "remote",
+            remoteConfig: { url: args.url },
+          },
+        };
+        if (args.alias) body.alias = args.alias;
+        const data = await obotFetch("/api/mcp-servers", {
+          method: "POST",
+          body: JSON.stringify(body),
+        });
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ id: data.id, connectURL: data.connectURL }, null, 2),
+            },
+          ],
+        };
+      }
+
+      case "delete_mcp_server": {
+        await obotFetch(`/api/mcp-servers/${encodeURIComponent(args.id)}`, { method: "DELETE" });
+        return { content: [{ type: "text", text: `deleted ${args.id}` }] };
+      }
+
+      case "list_catalog_entries": {
+        const data = await obotFetch("/api/mcp-catalogs/default/entries");
+        let items: any[] = data.items ?? [];
+        if (typeof args.search === "string" && args.search.length > 0) {
+          const q = args.search.toLowerCase();
+          items = items.filter((e) =>
+            ((e.id ?? "") + " " + (e.manifest?.name ?? "")).toLowerCase().includes(q),
+          );
+        }
+        const summary = items.map((e) => ({ id: e.id, name: e.manifest?.name }));
+        return { content: [{ type: "text", text: JSON.stringify(summary, null, 2) }] };
+      }
+
+      default:
+        throw new Error(`Unknown tool: ${name}`);
+    }
+  } catch (err: any) {
+    return {
+      isError: true,
+      content: [{ type: "text", text: err?.message ?? String(err) }],
+    };
+  }
+});
+
+const transport = new StdioServerTransport();
+await server.connect(transport);
+console.error(`[obot-admin-mcp] connected, target=${OBOT_URL}`);
