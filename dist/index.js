@@ -2,8 +2,12 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, } from "@modelcontextprotocol/sdk/types.js";
-const OBOT_URL = (process.env.OBOT_URL ?? "https://obot.edraki.me").replace(/\/$/, "");
+const OBOT_URL = process.env.OBOT_URL?.replace(/\/$/, "");
 const OBOT_TOKEN = process.env.OBOT_TOKEN;
+if (!OBOT_URL) {
+    console.error("[obot-admin-mcp] OBOT_URL is required (e.g. https://obot.example.com)");
+    process.exit(1);
+}
 if (!OBOT_TOKEN) {
     console.error("[obot-admin-mcp] OBOT_TOKEN is required");
     process.exit(1);
@@ -137,7 +141,7 @@ const tools = [
         },
     },
 ];
-const server = new Server({ name: "obot-admin-mcp", version: "0.2.0" }, { capabilities: { tools: {} } });
+const server = new Server({ name: "obot-admin-mcp", version: "0.3.0" }, { capabilities: { tools: {} } });
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const name = req.params.name;

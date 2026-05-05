@@ -20,10 +20,10 @@ obot exposes each registered MCP server as `https://<obot-host>/mcp-connect/<id>
 
 Two env vars:
 
-| Var | Default | Required |
+| Var | Required | Notes |
 | --- | --- | --- |
-| `OBOT_URL` | `https://obot.edraki.me` | no |
-| `OBOT_TOKEN` | — | yes (obot bootstrap or admin token) |
+| `OBOT_URL` | yes | Base URL of your obot, e.g. `https://obot.example.com` |
+| `OBOT_TOKEN` | yes | obot bootstrap or admin token |
 
 ## Run locally (Claude Desktop / dev)
 
@@ -36,7 +36,7 @@ Install direct from this repo (no npm publish required — built `dist/` is comm
       "command": "npx",
       "args": ["-y", "github:kiarashedraki/obot-admin-mcp"],
       "env": {
-        "OBOT_URL": "https://obot.edraki.me",
+        "OBOT_URL": "https://obot.example.com",
         "OBOT_TOKEN": "<your-token>"
       }
     }
@@ -47,7 +47,7 @@ Install direct from this repo (no npm publish required — built `dist/` is comm
 ## Register inside obot (the meta loop)
 
 ```bash
-curl -X POST https://obot.edraki.me/api/mcp-servers \
+curl -X POST "$OBOT_URL/api/mcp-servers" \
   -H "Authorization: Bearer $OBOT_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -55,10 +55,10 @@ curl -X POST https://obot.edraki.me/api/mcp-servers \
       "name": "obot-admin",
       "shortDescription": "Manage obot itself",
       "runtime": "npx",
-      "npxConfig": { "package": "obot-admin-mcp" },
+      "npxConfig": { "package": "github:kiarashedraki/obot-admin-mcp" },
       "env": [
-        { "key": "OBOT_URL",   "value": "https://obot.edraki.me", "required": true,  "sensitive": false },
-        { "key": "OBOT_TOKEN", "value": "<token>",                "required": true,  "sensitive": true  }
+        { "key": "OBOT_URL",   "value": "https://obot.example.com", "required": true,  "sensitive": false },
+        { "key": "OBOT_TOKEN", "value": "<token>",                  "required": true,  "sensitive": true  }
       ]
     },
     "alias": "obot-admin"
