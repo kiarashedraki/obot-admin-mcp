@@ -11,8 +11,9 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && chmod +x dist/index.js",
     "start": "node dist/index.js",
+    "prepare": "test -d node_modules/typescript && npm run build || true",
     "prepublishOnly": "npm run build"
   },
   "keywords": [

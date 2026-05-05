@@ -26,12 +26,14 @@ Two env vars:
 
 ## Run locally (Claude Desktop / dev)
 
+Install direct from this repo (no npm publish required — built `dist/` is committed):
+
 ```jsonc
 {
   "mcpServers": {
     "obot-admin": {
       "command": "npx",
-      "args": ["-y", "obot-admin-mcp"],
+      "args": ["-y", "github:kiarashedraki/obot-admin-mcp"],
       "env": {
         "OBOT_URL": "https://obot.edraki.me",
         "OBOT_TOKEN": "<your-token>"
