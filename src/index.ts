@@ -124,6 +124,24 @@ const tools: Tool[] = [
     },
   },
   {
+    name: "configure_mcp_server",
+    description:
+      "Set the runtime env values on an existing MCP server (i.e. fill in missingRequiredEnvVars). Sends env as a flat key→value map to obot's configure endpoint.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        env: {
+          type: "object",
+          description: "Flat map of env-var key to value, e.g. {\"N8N_API_KEY\": \"...\"}.",
+          additionalProperties: { type: "string" },
+        },
+      },
+      required: ["id", "env"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "list_catalog_entries",
     description:
       "List MCP catalog entries available in obot's default catalog. Optional substring filter on name/id.",
@@ -136,7 +154,7 @@ const tools: Tool[] = [
 ];
 
 const server = new Server(
-  { name: "obot-admin-mcp", version: "0.1.0" },
+  { name: "obot-admin-mcp", version: "0.2.0" },
   { capabilities: { tools: {} } },
 );
 
@@ -177,22 +195,29 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
           },
         };
         if (args.alias) body.alias = args.alias;
-        const data = await obotFetch("/api/mcp-servers", {
+        const created = await obotFetch("/api/mcp-servers", {
           method: "POST",
           body: JSON.stringify(body),
         });
+        let configured = created;
+        if (args.env && Object.keys(args.env).length > 0) {
+          configured = await obotFetch(
+            `/api/mcp-servers/${encodeURIComponent(created.id)}/configure`,
+            { method: "POST", body: JSON.stringify(args.env) },
+          );
+        }
         return {
           content: [
             {
               type: "text",
               text: JSON.stringify(
                 {
-                  id: data.id,
-                  connectURL: data.connectURL,
-                  configured: data.configured,
-                  missingRequiredEnvVars: data.missingRequiredEnvVars ?? [],
+                  id: configured.id,
+                  connectURL: configured.connectURL,
+                  configured: configured.configured,
+                  missingRequiredEnvVars: configured.missingRequiredEnvVars ?? [],
                   hint:
-                    "Add the connectURL to claude.ai as a custom connector. If missingRequiredEnvVars is non-empty, set them via the obot UI or another tool call.",
+                    "Add the connectURL to claude.ai as a custom connector. If missingRequiredEnvVars is non-empty, call configure_mcp_server with the missing keys.",
                 },
                 null,
                 2,
@@ -221,6 +246,30 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
             {
               type: "text",
               text: JSON.stringify({ id: data.id, connectURL: data.connectURL }, null, 2),
+            },
+          ],
+        };
+      }
+
+      case "configure_mcp_server": {
+        const data = await obotFetch(
+          `/api/mcp-servers/${encodeURIComponent(args.id)}/configure`,
+          { method: "POST", body: JSON.stringify(args.env ?? {}) },
+        );
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(
+                {
+                  id: data.id,
+                  configured: data.configured,
+                  missingRequiredEnvVars: data.missingRequiredEnvVars ?? [],
+                  connectURL: data.connectURL,
+                },
+                null,
+                2,
+              ),
             },
           ],
         };

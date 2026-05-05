@@ -10,9 +10,10 @@ obot exposes each registered MCP server as `https://<obot-host>/mcp-connect/<id>
 
 - `list_mcp_servers` — id, name, runtime, configured-state, `connectURL`.
 - `get_mcp_server(id)` — full manifest, env, missing required vars.
-- `add_npx_mcp(name, package, env?, sensitiveKeys?, shortDescription?, alias?)` — install an npm-published stdio MCP.
+- `add_npx_mcp(name, package, env?, sensitiveKeys?, shortDescription?, alias?)` — install an npm-published stdio MCP. Auto-calls `/configure` if env is supplied.
 - `add_remote_mcp(name, url, shortDescription?, alias?)` — register a remote HTTP/SSE MCP.
 - `delete_mcp_server(id)` — remove an MCP from obot.
+- `configure_mcp_server(id, env)` — set runtime env values on an existing server (fills `missingRequiredEnvVars`).
 - `list_catalog_entries(search?)` — browse obot's catalog (default 81 entries).
 
 ## Configuration
